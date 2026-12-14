@@ -41,6 +41,21 @@ RUN printf '%s\n' \
 # Credentials are mounted at runtime through Kubernetes Secrets.
 # ---------------------------------------------------------------------------
 
+# ---------------------------------------------------------------------------
+# User database
+#
+# Nix remote-builder SSH handling resolves the local user through passwd.
+# The minimal base image does not provide /etc/passwd.
+# ---------------------------------------------------------------------------
+
+RUN mkdir -p /etc \
+    && printf '%s\n' \
+      'root:x:0:0:root:/root:/bin/sh' \
+      > /etc/passwd \
+    && printf '%s\n' \
+      'root:x:0:' \
+      > /etc/group
+
 # CHANGED: User root -> User nixbuilder
 RUN mkdir -p /root/.ssh \
     && chmod 700 /root/.ssh \
