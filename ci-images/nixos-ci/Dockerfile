@@ -1,3 +1,4 @@
+
 FROM nixos/nix:latest
 
 # ---------------------------------------------------------------------------
@@ -8,7 +9,6 @@ FROM nixos/nix:latest
 # that gets mounted over the image's store at runtime.
 # ---------------------------------------------------------------------------
 
-# CHANGED: real file instead of editing the store symlink target
 RUN mkdir -p /etc/nix \
     && cp --remove-destination "$(readlink -f /etc/nix/nix.conf)" /etc/nix/nix.conf \
     && chmod 644 /etc/nix/nix.conf \
@@ -36,27 +36,23 @@ RUN printf '%s\n' \
       > /etc/nix/machines
 
 # ---------------------------------------------------------------------------
+# User database
+#
+# /etc/passwd and /etc/group are symlinks into /nix/store in the base image.
+# The Kubernetes /nix volume hides their targets, so copy them into regular
+# files in the image layer.
+# ---------------------------------------------------------------------------
+
+RUN cp --remove-destination "$(readlink -f /etc/passwd)" /etc/passwd \
+    && cp --remove-destination "$(readlink -f /etc/group)" /etc/group
+
+# ---------------------------------------------------------------------------
 # SSH configuration
 #
+# SSH runs locally as root and authenticates remotely as nixbuilder.
 # Credentials are mounted at runtime through Kubernetes Secrets.
 # ---------------------------------------------------------------------------
 
-# ---------------------------------------------------------------------------
-# User database
-#
-# Nix remote-builder SSH handling resolves the local user through passwd.
-# The minimal base image does not provide /etc/passwd.
-# ---------------------------------------------------------------------------
-
-RUN mkdir -p /etc \
-    && printf '%s\n' \
-      'root:x:0:0:root:/root:/bin/sh' \
-      > /etc/passwd \
-    && printf '%s\n' \
-      'root:x:0:' \
-      > /etc/group
-
-# CHANGED: User root -> User nixbuilder
 RUN mkdir -p /root/.ssh \
     && chmod 700 /root/.ssh \
     && printf '%s\n' \
@@ -119,6 +115,7 @@ RUN mkdir -p /opt/ci-tools-flake \
 # ---------------------------------------------------------------------------
 # Static busybox for runner bootstrap commands
 # ---------------------------------------------------------------------------
+
 RUN mkdir -p /opt/bootstrap/bin /bin \
     && BUSYBOX_PATH="$(nix build \
          github:NixOS/nixpkgs/nixos-unstable#pkgsStatic.busybox \
@@ -151,7 +148,6 @@ ENV SSL_CERT_FILE=/opt/ci-tools/etc/ssl/certs/ca-bundle.crt \
 # Image validation
 # ---------------------------------------------------------------------------
 
-# CHANGED: extra guards so a bad build fails here, not in CI
 RUN node --version \
     && nix --version \
     && git --version \
@@ -166,6 +162,10 @@ RUN node --version \
     && test -s /etc/nix/machines \
     && test -s /root/.ssh/config \
     && test ! -L /etc/nix/nix.conf \
+    && test ! -L /etc/passwd \
+    && test ! -L /etc/group \
+    && grep -q '^root:' /etc/passwd \
+    && grep -q '^nixbld:' /etc/group \
     && grep -q 'builders = @/etc/nix/machines' /etc/nix/nix.conf \
     && grep -q 'User nixbuilder' /root/.ssh/config \
     && ! grep -q 'User root' /root/.ssh/config
