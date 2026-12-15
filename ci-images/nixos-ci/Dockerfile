@@ -1,4 +1,3 @@
-
 FROM nixos/nix:latest
 
 # ---------------------------------------------------------------------------
@@ -113,6 +112,17 @@ RUN mkdir -p /opt/ci-tools-flake \
          --out-link /opt/ci-tools
 
 # ---------------------------------------------------------------------------
+# CA bundle
+#
+# Keep a real copy outside /nix/store. If the /nix volume is stale or empty,
+# Nix can still verify TLS and substitute what is missing from the cache.
+# ---------------------------------------------------------------------------
+
+RUN mkdir -p /etc/ssl/certs \
+    && cp -L /opt/ci-tools/etc/ssl/certs/ca-bundle.crt /etc/ssl/certs/ca-bundle.crt \
+    && chmod 644 /etc/ssl/certs/ca-bundle.crt
+
+# ---------------------------------------------------------------------------
 # Static busybox for runner bootstrap commands
 # ---------------------------------------------------------------------------
 
@@ -140,9 +150,10 @@ RUN mkdir -p /usr/local/bin \
 
 ENV PATH="/usr/local/bin:/opt/ci-tools/bin:/opt/bootstrap/bin:${PATH}"
 
-ENV SSL_CERT_FILE=/opt/ci-tools/etc/ssl/certs/ca-bundle.crt \
-    NIX_SSL_CERT_FILE=/opt/ci-tools/etc/ssl/certs/ca-bundle.crt \
-    GIT_SSL_CAINFO=/opt/ci-tools/etc/ssl/certs/ca-bundle.crt
+# Real file in the image layer, not a path through /nix/store
+ENV SSL_CERT_FILE=/etc/ssl/certs/ca-bundle.crt \
+    NIX_SSL_CERT_FILE=/etc/ssl/certs/ca-bundle.crt \
+    GIT_SSL_CAINFO=/etc/ssl/certs/ca-bundle.crt
 
 # ---------------------------------------------------------------------------
 # Image validation
@@ -158,6 +169,7 @@ RUN node --version \
     && test -s "$GIT_SSL_CAINFO" \
     && test -s "$NIX_SSL_CERT_FILE" \
     && test -s "$SSL_CERT_FILE" \
+    && test ! -L /etc/ssl/certs/ca-bundle.crt \
     && test -x "$(readlink -f /opt/ci-tools)/bin/git" \
     && test -s /etc/nix/machines \
     && test -s /root/.ssh/config \
